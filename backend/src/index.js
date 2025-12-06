@@ -5,6 +5,9 @@ import botRoutes from './routes/bot.js';
 import conversationRoutes from './routes/conversations.js';
 
 dotenv.config();
+// Also attempt to load from parent directory for local dev convenience
+dotenv.config({ path: '../.env' });
+
 
 const app = express();
 const PORT = process.env.PORT || 3001;

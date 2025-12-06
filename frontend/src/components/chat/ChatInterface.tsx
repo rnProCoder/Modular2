@@ -19,7 +19,59 @@ export const ChatInterface: React.FC = () => {
     }
   ]);
   const [inputValue, setInputValue] = useState('');
+  const [isListening, setIsListening] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+
+  const handleMicClick = async () => {
+    if (isListening) {
+      // Stop recording
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+        setIsListening(false);
+      }
+    } else {
+      // Start recording
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mediaRecorder = new MediaRecorder(stream);
+        mediaRecorderRef.current = mediaRecorder;
+        audioChunksRef.current = [];
+
+        mediaRecorder.ondataavailable = (event) => {
+          if (event.data.size > 0) {
+            audioChunksRef.current.push(event.data);
+          }
+        };
+
+        mediaRecorder.onstop = async () => {
+          const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+
+          // Send to backend for transcription
+          try {
+            const response = await api.transcribeAudio(audioBlob);
+            if (response.success && response.text) {
+              setInputValue(prev => (prev ? `${prev} ${response.text}` : response.text));
+            }
+          } catch (error) {
+            console.error('Transcription error:', error);
+            alert("Failed to transcribe audio. Please try again.");
+          }
+
+          // Stop all tracks to release microphone
+          stream.getTracks().forEach(track => track.stop());
+        };
+
+        mediaRecorder.start();
+        setIsListening(true);
+      } catch (err) {
+        console.error('Microphone access error:', err);
+        alert("Could not access microphone. Please allow permissions.");
+      }
+    }
+  };
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -30,8 +82,7 @@ export const ChatInterface: React.FC = () => {
   }, [messages, isTyping]);
 
   const handleSendMessage = async () => {
-    if (!inputValue.trim()) return;
-
+    console.log('Sending message:', inputValue);
     const userMessage: Message = {
       id: Date.now().toString(),
       role: 'user',
@@ -52,7 +103,7 @@ export const ChatInterface: React.FC = () => {
         role: 'bot',
         content: response.data.content,
         timestamp: new Date(),
-        action: response.data.action ? { type: response.data.action, status: 'pending' } : undefined
+        action: response.data.action ? { type: response.data.action as any, status: 'pending' } : undefined
       };
 
       setIsTyping(false);
@@ -79,7 +130,7 @@ export const ChatInterface: React.FC = () => {
 
   return (
     <div className="flex flex-col h-full bg-white/50 backdrop-blur-sm relative overflow-hidden">
-      
+
       {/* Header */}
       <div className="h-16 border-b border-border/50 flex items-center justify-between px-6 bg-white/80 backdrop-blur-md sticky top-0 z-10">
         <div className="flex items-center gap-3">
@@ -111,18 +162,18 @@ export const ChatInterface: React.FC = () => {
             Today
           </span>
         </div>
-        
+
         {messages.map((msg) => (
           <React.Fragment key={msg.id}>
-            <MessageBubble 
-              role={msg.role} 
-              content={msg.content} 
-              timestamp={msg.timestamp} 
+            <MessageBubble
+              role={msg.role}
+              content={msg.content}
+              timestamp={msg.timestamp}
             />
             {msg.action && (
-              <ActionCard 
-                actionType={msg.action.type} 
-                onComplete={() => {}}
+              <ActionCard
+                actionType={msg.action.type}
+                onComplete={() => { }}
               />
             )}
           </React.Fragment>
@@ -145,35 +196,40 @@ export const ChatInterface: React.FC = () => {
           <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground shrink-0 rounded-xl h-10 w-10">
             <Paperclip className="w-5 h-5" />
           </Button>
-          
-          <Input 
+
+          <Input
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask about your bill, transactions, or card..." 
+            placeholder="Type your message nicely..."
             className="flex-1 border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 px-2 h-10 text-base shadow-none"
           />
-          
+
           <div className="flex items-center gap-1 shrink-0">
             {inputValue.trim() ? (
-               <Button 
-               onClick={handleSendMessage}
-               size="icon" 
-               className="h-10 w-10 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-md transition-all hover:scale-105 active:scale-95"
-             >
-               <Send className="w-5 h-5 ml-0.5" />
-             </Button>
+              <Button
+                onClick={handleSendMessage}
+                size="icon"
+                className="h-10 w-10 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-md transition-all hover:scale-105 active:scale-95"
+              >
+                <Send className="w-5 h-5 ml-0.5" />
+              </Button>
             ) : (
-              <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-primary shrink-0 rounded-xl h-10 w-10">
-                <Mic className="w-5 h-5" />
+              <Button
+                variant="ghost"
+                size="icon"
+                className={`text-muted-foreground shrink-0 rounded-xl h-10 w-10 ${isListening ? 'bg-red-100 text-red-500 animate-pulse' : 'hover:text-primary'}`}
+                onClick={handleMicClick}
+              >
+                <Mic className={`w-5 h-5 ${isListening ? 'fill-current' : ''}`} />
               </Button>
             )}
           </div>
         </div>
         <div className="text-center mt-2">
-           <p className="text-[10px] text-muted-foreground/60">
-             AI can make mistakes. Please verify critical financial information.
-           </p>
+          <p className="text-[10px] text-muted-foreground/60">
+            AI can make mistakes. Please verify critical financial information.
+          </p>
         </div>
       </div>
     </div>

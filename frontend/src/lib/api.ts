@@ -51,6 +51,22 @@ export const api = {
     return response.json();
   },
 
+  async transcribeAudio(audioBlob: Blob): Promise<{ success: boolean; text: string }> {
+    const formData = new FormData();
+    formData.append('audio', audioBlob, 'recording.webm');
+
+    const response = await fetch(`${API_BASE_URL}/api/bot/transcribe`, {
+      method: 'POST',
+      body: formData,
+    });
+
+    if (!response.ok) {
+      throw new Error('Failed to transcribe audio');
+    }
+
+    return response.json();
+  },
+
   async getConversationHistory(userId: string = 'default-user') {
     const response = await fetch(`${API_BASE_URL}/api/conversations/${userId}`);
 
